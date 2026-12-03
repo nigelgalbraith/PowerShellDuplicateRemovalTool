@@ -1,0 +1,273 @@
+{
+  "form": {
+    "title": "Duplicate Scan Results",
+    "width": 916,
+    "height": 722,
+    "font": "Segoe UI",
+    "font_size": 10,
+    "properties": {
+      "StartPosition": "CenterParent",
+      "FormBorderStyle": "FixedDialog",
+      "MaximizeBox": false
+    }
+  },
+  "controls": [
+    {
+      "name": "Total",
+      "type": "Label",
+      "text": "Duplicates",
+      "x": 16,
+      "y": 16,
+      "width": 290,
+      "height": 32
+    },
+    {
+      "name": "Selected",
+      "type": "Label",
+      "text": "Selected",
+      "x": 316,
+      "y": 16,
+      "width": 290,
+      "height": 32
+    },
+    {
+      "name": "Data",
+      "type": "Label",
+      "text": "Selected data",
+      "x": 616,
+      "y": 16,
+      "width": 290,
+      "height": 32
+    },
+    {
+      "name": "SameDirectoryCopy",
+      "type": "CheckBox",
+      "text": "Same directory - obvious copies",
+      "x": 16,
+      "y": 58,
+      "width": 425,
+      "height": 30,
+      "properties": {
+        "AutoCheck": false,
+        "ThreeState": true
+      }
+    },
+    {
+      "name": "SameDirectoryCopyCount",
+      "type": "Label",
+      "text": "",
+      "x": 450,
+      "y": 63,
+      "width": 260,
+      "height": 26
+    },
+    {
+      "name": "SameDirectoryCopyAction",
+      "type": "Label",
+      "text": "Keep",
+      "x": 745,
+      "y": 63,
+      "width": 150,
+      "height": 26
+    },
+    {
+      "name": "SameDirectoryOther",
+      "type": "CheckBox",
+      "text": "Same directory - different filenames",
+      "x": 16,
+      "y": 100,
+      "width": 425,
+      "height": 30,
+      "properties": {
+        "AutoCheck": false,
+        "ThreeState": true
+      }
+    },
+    {
+      "name": "SameDirectoryOtherCount",
+      "type": "Label",
+      "text": "",
+      "x": 450,
+      "y": 105,
+      "width": 260,
+      "height": 26
+    },
+    {
+      "name": "SameDirectoryOtherAction",
+      "type": "Label",
+      "text": "Keep",
+      "x": 745,
+      "y": 105,
+      "width": 150,
+      "height": 26
+    },
+    {
+      "name": "CrossDirectorySameName",
+      "type": "CheckBox",
+      "text": "Different directories - same filename",
+      "x": 16,
+      "y": 142,
+      "width": 425,
+      "height": 30,
+      "properties": {
+        "AutoCheck": false,
+        "ThreeState": true
+      }
+    },
+    {
+      "name": "CrossDirectorySameNameCount",
+      "type": "Label",
+      "text": "",
+      "x": 450,
+      "y": 147,
+      "width": 260,
+      "height": 26
+    },
+    {
+      "name": "CrossDirectorySameNameAction",
+      "type": "Label",
+      "text": "Keep",
+      "x": 745,
+      "y": 147,
+      "width": 150,
+      "height": 26
+    },
+    {
+      "name": "CrossDirectoryOther",
+      "type": "CheckBox",
+      "text": "Different directories - different filenames",
+      "x": 16,
+      "y": 184,
+      "width": 425,
+      "height": 30,
+      "properties": {
+        "AutoCheck": false,
+        "ThreeState": true
+      }
+    },
+    {
+      "name": "CrossDirectoryOtherCount",
+      "type": "Label",
+      "text": "",
+      "x": 450,
+      "y": 189,
+      "width": 260,
+      "height": 26
+    },
+    {
+      "name": "CrossDirectoryOtherAction",
+      "type": "Label",
+      "text": "Keep",
+      "x": 745,
+      "y": 189,
+      "width": 150,
+      "height": 26
+    },
+    {
+      "name": "Obvious",
+      "type": "Button",
+      "text": "Select obvious copies",
+      "x": 16,
+      "y": 235,
+      "width": 210,
+      "height": 36
+    },
+    {
+      "name": "SameDirectory",
+      "type": "Button",
+      "text": "Select same-directory duplicates",
+      "x": 236,
+      "y": 235,
+      "width": 290,
+      "height": 36
+    },
+    {
+      "name": "Clear",
+      "type": "Button",
+      "text": "Clear selection",
+      "x": 536,
+      "y": 235,
+      "width": 160,
+      "height": 36
+    },
+    {
+      "name": "DetailsLabel",
+      "type": "Label",
+      "text": "Individual candidates (optional overrides; scroll horizontally for retained path)",
+      "x": 16,
+      "y": 282,
+      "width": 870,
+      "height": 26
+    },
+    {
+      "name": "Details",
+      "type": "ListView",
+      "text": "",
+      "x": 16,
+      "y": 310,
+      "width": 884,
+      "height": 270,
+      "properties": {
+        "View": "Details",
+        "CheckBoxes": true,
+        "FullRowSelect": true,
+        "GridLines": true,
+        "HideSelection": false
+      }
+    },
+    {
+      "name": "Summary",
+      "type": "Label",
+      "text": "",
+      "x": 16,
+      "y": 593,
+      "width": 884,
+      "height": 30
+    },
+    {
+      "name": "Warning",
+      "type": "Label",
+      "text": "Cross-directory selections may break applications. Copy names are only a heuristic.",
+      "x": 16,
+      "y": 628,
+      "width": 884,
+      "height": 28
+    },
+    {
+      "name": "Proceed",
+      "type": "Button",
+      "text": "Move selected files",
+      "x": 530,
+      "y": 668,
+      "width": 210,
+      "height": 38
+    },
+    {
+      "name": "Cancel",
+      "type": "Button",
+      "text": "Cancel",
+      "x": 750,
+      "y": 668,
+      "width": 150,
+      "height": 38
+    }
+  ],
+  "columns": [
+    {
+      "text": "Candidate path",
+      "width": 420
+    },
+    {
+      "text": "Category",
+      "width": 270
+    },
+    {
+      "text": "Size",
+      "width": 100
+    },
+    {
+      "text": "Initial retained path",
+      "width": 420
+    }
+  ]
+}

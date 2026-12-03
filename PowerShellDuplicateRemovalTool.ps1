@@ -3,7 +3,8 @@ $MODULE_DIRECTORY = Join-Path $PSScriptRoot 'modules'
 $CONFIG_DIRECTORY = Join-Path $PSScriptRoot 'config'
 $SETTINGS_FILE = Join-Path $CONFIG_DIRECTORY 'PowerShellDuplicateRemovalTool.json'
 $FORM_FILE = Join-Path $CONFIG_DIRECTORY 'FormLayout.json'
-$MODULES = @('FileUtils', 'DuplicateUtils', 'ArchiveUtils', 'ConfigUtils', 'FormUtils', 'LoggingUtils')
+$REVIEW_FORM_FILE = Join-Path $CONFIG_DIRECTORY 'ReviewFormLayout.json'
+$MODULES = @('FileUtils', 'DuplicateUtils', 'ArchiveUtils', 'ConfigUtils', 'FormUtils', 'LoggingUtils', 'ReviewUtils')
 $ASSEMBLIES = @('System.Windows.Forms', 'System.Drawing')
 $JOB_CONTROLS = @('SourceDirectory', 'DestinationDirectory', 'BrowseSource', 'BrowseDestination', 'LogFile', 'BrowseLog', 'KeepOldest', 'KeepNewest', 'Compress', 'ArchiveName', 'Scan', 'Run', 'Save', 'Close')
 $LOG_SETTINGS = @{
@@ -98,7 +99,18 @@ function Invoke-Job($Context, [bool]$Move) {
         $controls.Status.Text = $messages.Scanning
         $duplicates = @(Find-DuplicateFiles $paths.Source $settings.remove_latest_creation_date $log $progress)
         & $log "[OK] Total duplicate files found: $($duplicates.Count)"
-        if ($Move -and $duplicates.Count -gt 0) {
+        if ($duplicates.Count -gt 0) {
+            $controls.Status.Text = 'Review duplicate candidates...'
+            $selected = @(Show-DuplicateReview $Context.Form $duplicates $Context.ReviewFormFile $Move)
+        } else { $selected = @() }
+        if ($Move -and $duplicates.Count -gt 0 -and $selected.Count -eq 0) {
+            $controls.Status.Text = $messages.Cancelled
+            & $log $messages.Cancelled
+            return
+        }
+        if ($Move -and $selected.Count -gt 0) {
+            $duplicates = @(Resolve-DuplicateSelection $duplicates $selected)
+            & $log "Selected for movement: $($duplicates.Count)"
             if (!(Show-Confirmation $Context.Form ($messages.Confirmation -f $duplicates.Count) $Context.Form.Text)) {
                 $controls.Status.Text = $messages.Cancelled
                 & $log $messages.Cancelled
@@ -208,6 +220,7 @@ function Main {
             Form = $form
             Controls = $controls
             SettingsFile = $SETTINGS_FILE
+            ReviewFormFile = $REVIEW_FORM_FILE
             JobControls = @($JOB_CONTROLS | ForEach-Object { $controls[$_] })
             Messages = $MESSAGES
             LogSettings = $LOG_SETTINGS
