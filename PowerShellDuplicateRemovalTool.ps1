@@ -1,7 +1,7 @@
 # Constants
 $MODULE_DIRECTORY = Join-Path $PSScriptRoot 'modules'
 $CONFIG_DIRECTORY = Join-Path $PSScriptRoot 'config'
-$SETTINGS_FILE = Join-Path $CONFIG_DIRECTORY 'RemoveDuplicates.json'
+$SETTINGS_FILE = Join-Path $CONFIG_DIRECTORY 'PowerShellDuplicateRemovalTool.json'
 $FORM_FILE = Join-Path $CONFIG_DIRECTORY 'FormLayout.json'
 $MODULES = @('FileUtils', 'DuplicateUtils', 'ArchiveUtils', 'ConfigUtils', 'FormUtils', 'LoggingUtils')
 $ASSEMBLIES = @('System.Windows.Forms', 'System.Drawing')

@@ -51,13 +51,13 @@ No Python, Bash, WSL or additional software installation is required.
 ## Project Structure
 
 ```text
-RemoveDuplicates/
-├── RemoveDuplicates.bat
-├── RemoveDuplicates.ps1
+PowerShellDuplicateRemovalTool/
+├── PowerShellDuplicateRemovalTool.bat
+├── PowerShellDuplicateRemovalTool.ps1
 ├── README.md
 ├── config/
 │   ├── FormLayout.json
-│   └── RemoveDuplicates.json
+│   └── PowerShellDuplicateRemovalTool.json
 └── modules/
     ├── ArchiveUtils.psm1
     ├── ConfigUtils.psm1
@@ -71,7 +71,7 @@ RemoveDuplicates/
 
 1. Clone or download the repository from GitHub.
 2. Extract the application into a writable directory if downloaded as a ZIP file.
-3. Double-click `RemoveDuplicates.bat`.
+3. Double-click `PowerShellDuplicateRemovalTool.bat`.
 
 The batch file launches the PowerShell application and opens the graphical interface.
 
@@ -123,12 +123,12 @@ A progress bar, status message and output window display processing activity.
 
 ## Configuration
 
-### RemoveDuplicates.json
+### PowerShellDuplicateRemovalTool.json
 
 Located at:
 
 ```text
-config/RemoveDuplicates.json
+config/PowerShellDuplicateRemovalTool.json
 ```
 
 The application uses a single job configuration, which is automatically loaded at startup.
@@ -145,7 +145,7 @@ Settings can be modified directly in the JSON file or through the graphical inte
     "remove_latest_creation_date": true,
     "compress_removed_files": false,
     "archive_name": "RemovedDuplicates",
-    "log_file": "C:/Users/User/Logs/RemoveDuplicates.log"
+    "log_file": "C:/Users/User/Logs/PowerShellDuplicateRemovalTool.log"
   }
 }
 ```
@@ -309,7 +309,7 @@ Reusable functions receive their required values through parameters rather than 
 
 | Module | Responsibility |
 |---|---|
-| `RemoveDuplicates.ps1` | Application constants, initialization, event handling, processing workflow and main entry point. |
+| `PowerShellDuplicateRemovalTool.ps1` | Application constants, initialization, event handling, processing workflow and main entry point. |
 | `FileUtils.psm1` | File discovery, path validation, SHA-256 hashing and binary comparison. |
 | `DuplicateUtils.psm1` | Duplicate detection, retention selection and file movement. |
 | `ArchiveUtils.psm1` | ZIP compression, archive verification and cleanup. |
@@ -321,7 +321,7 @@ Reusable functions receive their required values through parameters rather than 
 
 ```mermaid
 flowchart TD
-    A[RemoveDuplicates.bat] --> B[Main]
+    A[PowerShellDuplicateRemovalTool.bat] --> B[Main]
     B --> C[Initialize Application]
     C --> D[Load JSON Configuration]
     D --> E[Initialize Graphical Interface]
