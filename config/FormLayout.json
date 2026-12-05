@@ -166,34 +166,43 @@
             "text": "Find duplicates",
             "x_percent": 2,
             "y_percent": 48.2,
-            "width_percent": 21,
+            "width_percent": 18.4,
             "height_percent": 5.4
         },
         {
             "name": "Run",
             "type": "Button",
             "text": "Run",
-            "x_percent": 24,
+            "x_percent": 21.4,
             "y_percent": 48.2,
-            "width_percent": 21,
+            "width_percent": 18.4,
+            "height_percent": 5.4
+        },
+        {
+            "name": "Restore",
+            "type": "Button",
+            "text": "Restore",
+            "x_percent": 40.8,
+            "y_percent": 48.2,
+            "width_percent": 18.4,
             "height_percent": 5.4
         },
         {
             "name": "Save",
             "type": "Button",
             "text": "Save settings",
-            "x_percent": 46,
+            "x_percent": 60.2,
             "y_percent": 48.2,
-            "width_percent": 21,
+            "width_percent": 18.4,
             "height_percent": 5.4
         },
         {
             "name": "Close",
             "type": "Button",
             "text": "Close",
-            "x_percent": 77,
+            "x_percent": 79.6,
             "y_percent": 48.2,
-            "width_percent": 21,
+            "width_percent": 18.4,
             "height_percent": 5.4
         },
         {

@@ -179,6 +179,95 @@ function Test-FileContents {
 
 
 # ==================================================
+# AFFECTED DIRECTORY DISCOVERY
+# ==================================================
+
+function Get-AffectedDirectories {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Root,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]]$FilePaths
+    )
+    $rootPath = [IO.Path]::GetFullPath($Root).TrimEnd('\','/')
+    $filesystemRoot = [IO.Path]::GetPathRoot($rootPath + '\').TrimEnd('\','/')
+    if ($rootPath -eq $filesystemRoot) {
+        throw 'Directory cleanup requires a non-root directory.'
+    }
+    $prefix = $rootPath + '\'
+    $directories = @{}
+    foreach ($path in $FilePaths) {
+        if ([string]::IsNullOrWhiteSpace($path)) {
+            throw 'Affected file path cannot be empty.'
+        }
+        $fullPath = [IO.Path]::GetFullPath($path)
+        if (-not $fullPath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Affected file is outside the cleanup root: $fullPath"
+        }
+        $directory = [IO.Path]::GetDirectoryName($fullPath)
+        while ($directory -and
+            $directory.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $directories[$directory] = $true
+            $directory = [IO.Path]::GetDirectoryName($directory)
+        }
+    }
+    $directories.Keys |
+        Sort-Object @{Expression = { $_.Length }; Descending = $true}, @{Expression = { $_ }}
+}
+
+
+# ==================================================
+# EMPTY DIRECTORY REMOVAL
+# ==================================================
+
+function Remove-EmptyDirectory {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+        [Parameter(Mandatory)]
+        [string]$Root
+    )
+    $rootPath = [IO.Path]::GetFullPath($Root).TrimEnd('\','/')
+    $filesystemRoot = [IO.Path]::GetPathRoot($rootPath + '\').TrimEnd('\','/')
+    if ($rootPath -eq $filesystemRoot) {
+        throw 'Directory cleanup requires a non-root directory.'
+    }
+    $directory = [IO.Path]::GetFullPath($Path).TrimEnd('\','/')
+    $prefix = $rootPath + '\'
+    if (-not $directory.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Directory is outside the cleanup root: $directory"
+    }
+    $current = $directory
+    while ($current) {
+        if (-not (Test-Path -LiteralPath $current -ErrorAction Stop)) {
+            return $false
+        }
+        $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+        if (-not $item.PSIsContainer) {
+            throw "Expected directory: $current"
+        }
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            return $false
+        }
+        $parent = [IO.Path]::GetDirectoryName($current)
+        if ($parent -eq $current) {
+            break
+        }
+        $current = $parent
+    }
+    $entries = @(
+        Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop
+    )
+    if ($entries.Count -gt 0) {
+        return $false
+    }
+    [IO.Directory]::Delete($directory, $false)
+    return $true
+}
+
+
+# ==================================================
 # MODULE EXPORTS
 # ==================================================
 
@@ -189,4 +278,6 @@ Export-ModuleMember -Function @(
     'Get-Files'
     'Get-FileSHA256'
     'Test-FileContents'
+    'Get-AffectedDirectories'
+    'Remove-EmptyDirectory'
 )

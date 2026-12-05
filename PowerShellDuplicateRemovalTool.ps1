@@ -18,6 +18,7 @@ $MODULES = @(
     'FormUtils'
     'LoggingUtils'
     'ReviewUtils'
+    'RestoreUtils'
 )
 
 $ASSEMBLIES = @(
@@ -40,6 +41,7 @@ $JOB_CONTROLS = @(
     'ArchiveName'
     'Scan'
     'Run'
+    'Restore'
     'Save'
     'Close'
 )
@@ -79,11 +81,21 @@ $MESSAGES = @{
     Reviewing = 'Review duplicate candidates...'
     Moving = 'Moving selected duplicate files...'
     Compressing = 'Compressing and verifying...'
+    Cleaning = 'Cleaning affected empty directories...'
+    RestoreChoice = "Restore from a manifest or ZIP archive?`n`nYes: select a manifest or ZIP archive.`nNo: select a legacy uncompressed backup folder.`nCancel: exit."
+    RestoreFilter = 'Restore manifests (RestoreManifest_*.json)|RestoreManifest_*.json|ZIP archives (*.zip)|*.zip'
+    RestorePreparing = 'Preparing restore preview...'
+    Restoring = 'Restoring verified files...'
+    RestoreCancelled = 'Restore cancelled; no files copied.'
+    RestoreConfirmation = "Restore {0} files to:`n{1}`n`nIdentical: {2}`nConflicts: {3}`nMissing: {4}`n`nBackups will be retained. Existing files will not be overwritten. See the log for the full preview."
+    RestoreLegacy = "This backup has no manifest. Restore paths will be inferred from the stored directory structure. Collision-renamed filenames cannot be recovered automatically. Continue?"
+    RestoreDone = 'Restore completed: {0} restored, {1} identical, {2} conflicts, {3} missing, {4} errors.'
     Cancelled = 'Cancelled; no files moved.'
     Completed = 'Completed successfully'
     Failed = 'Stopped with error; review log and destination.'
     Saved = 'Settings saved'
     ErrorTitle = 'Error'
+    ReviewErrorTitle = 'Review error'
 }
 
 
@@ -167,6 +179,7 @@ function Main {
             param($sender, $eventArgs)
             $ctx = $sender.Tag
             if ($null -eq $ctx -or
+                $sender.IsDisposed -or
                 $sender.WindowState -eq 'Minimized') {
                 return
             }
@@ -182,19 +195,21 @@ function Main {
                 }
                 if ($ctx.Layout.columns) {
                     $list = $ctx.Controls.Details
-                    $availableWidth = [Math]::Max(
-                        0,
-                        $list.ClientSize.Width -
-                        [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
-                    )
-                    $widths = @(Get-ReviewColumnWidths `
-                        -AvailableWidth $availableWidth `
-                        -Percentages @(
-                            $ctx.Layout.columns |
-                                ForEach-Object { $_.width_percent }
-                        ))
-                    for ($index = 0; $index -lt $widths.Count; $index++) {
-                        $list.Columns[$index].Width = $widths[$index]
+                    if ($list.Columns.Count -eq $ctx.Layout.columns.Count) {
+                        $availableWidth = [Math]::Max(
+                            0,
+                            $list.ClientSize.Width -
+                            [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
+                        )
+                        $widths = @(Get-ReviewColumnWidths `
+                            -AvailableWidth $availableWidth `
+                            -Percentages @(
+                                $ctx.Layout.columns |
+                                    ForEach-Object { $_.width_percent }
+                            ))
+                        for ($index = 0; $index -lt $widths.Count; $index++) {
+                            $list.Columns[$index].Width = $widths[$index]
+                        }
                     }
                 }
             }
@@ -278,8 +293,15 @@ function Main {
         $reviewSelectionEvent = {
             param($sender, $eventArgs)
             $ErrorActionPreference = 'Stop'
-            $review = $sender.FindForm().Tag
-            if ($review.Updating) {
+            $owner = $sender.FindForm()
+            if ($null -eq $owner -or $owner.IsDisposed) {
+                return
+            }
+            $review = $owner.Tag
+            if ($null -eq $review -or
+                -not $review.Initialised -or
+                $review.Updating -or
+                $review.Failed) {
                 return
             }
             $review.Updating = $true
@@ -299,33 +321,66 @@ function Main {
                         $review.Selection = @()
                     }
                     'Details' {
+                        if ($null -eq $eventArgs.Item) {
+                            throw 'Review event does not contain a list item.'
+                        }
                         if ($null -eq $eventArgs.Item.Tag) {
-                            return
+                            throw 'Review item does not contain a duplicate record.'
                         }
-                        $selection = @{}
-                        foreach ($path in $review.Selection) {
-                            $selection[$path] = $true
+                        $path = [string]$eventArgs.Item.Tag.Path
+                        if ([string]::IsNullOrWhiteSpace($path)) {
+                            throw 'Review item contains an invalid file path.'
                         }
-                        $path = $eventArgs.Item.Tag.Path
+                        if (-not $review.ByPath.ContainsKey($path)) {
+                            throw "Unknown review item: $path"
+                        }
+                        $selectedPaths = @{}
+                        foreach ($selectedPath in $review.Selection) {
+                            if ([string]::IsNullOrWhiteSpace($selectedPath)) {
+                                throw 'Review selection contains an invalid file path.'
+                            }
+                            if (-not $review.ByPath.ContainsKey($selectedPath)) {
+                                throw "Unknown selected file: $selectedPath"
+                            }
+                            $selectedPaths[$selectedPath] = $true
+                        }
                         if ($eventArgs.Item.Checked) {
-                            $selection[$path] = $true
+                            $selectedPaths[$path] = $true
                         }
                         else {
-                            $selection.Remove($path)
+                            $selectedPaths.Remove($path)
                         }
-                        $review.Selection = @($selection.Keys)
+                        $review.Selection = @($selectedPaths.Keys)
                     }
                     default {
                         if ($review.Categories -contains $sender.Name) {
+                            $members = @($review.Groups[$sender.Name])
                             $review.Selection = @(Get-CategorySelection `
-                                -Members $review.Groups[$sender.Name] `
+                                -Members $members `
                                 -SelectedPaths $review.Selection)
                         }
+                    }
+                }
+                # VALIDATE CURRENT SELECTION
+                foreach ($path in $review.Selection) {
+                    if ([string]::IsNullOrWhiteSpace($path)) {
+                        throw 'Review selection contains an invalid file path.'
+                    }
+                    if (-not $review.ByPath.ContainsKey($path)) {
+                        throw "Unknown selected duplicate: $path"
+                    }
+                }
+                # UPDATE REVIEW ITEMS
+                foreach ($item in $review.Controls.Details.Items) {
+                    if ($null -eq $item.Tag -or
+                        [string]::IsNullOrWhiteSpace([string]$item.Tag.Path)) {
+                        throw 'Review list contains an invalid duplicate record.'
                     }
                 }
                 Set-ReviewItemSelection `
                     -List $review.Controls.Details `
                     -SelectedPaths $review.Selection
+                # UPDATE REVIEW STATISTICS
                 $selected = @(Get-SelectedDuplicates `
                     -Duplicates $review.Duplicates `
                     -SelectedPaths $review.Selection)
@@ -341,9 +396,11 @@ function Main {
                     $review.AllowMove -and
                     $statistics.SelectedCount -gt 0
                 )
+                # UPDATE CATEGORY STATISTICS
                 foreach ($category in $review.Categories) {
+                    $members = @($review.Groups[$category])
                     $statistics = Get-CategoryStatistics `
-                        -Members $review.Groups[$category] `
+                        -Members $members `
                         -SelectedPaths $review.Selection
                     $review.Controls[$category].CheckState = $statistics.CheckState
                     $review.Controls[($category + 'Action')].Text = if ($statistics.SelectedCount -eq 0) {
@@ -358,18 +415,24 @@ function Main {
                 }
             }
             catch {
+                $review.Failed = $true
                 $review.Controls.Proceed.Enabled = $false
+                $errorMessage = @(
+                    $_.Exception.Message
+                    $_.InvocationInfo.PositionMessage
+                    $_.ScriptStackTrace
+                ) -join "`r`n"
                 Show-Error `
-                    -Owner $sender.FindForm() `
-                    -Message $_.Exception.Message `
-                    -Title 'Review error'
+                    -Owner $owner `
+                    -Message $errorMessage `
+                    -Title $review.Messages.ReviewErrorTitle
             }
             finally {
                 $review.Updating = $false
             }
         }
         $context.ReviewSelectionEvent = $reviewSelectionEvent
-        # SCAN AND RUN EVENTS
+        # SCAN, RUN AND RESTORE EVENTS
         $jobEvent = {
             param($sender, $eventArgs)
             $ErrorActionPreference = 'Stop'
@@ -379,6 +442,7 @@ function Main {
             }
             $ctx.Busy = $true
             $move = $sender.Name -eq 'Run'
+            $restore = $sender.Name -eq 'Restore'
             $controls = $ctx.Controls
             $writer = $null
             $archiveLock = $null
@@ -421,7 +485,10 @@ function Main {
                 Assert-SafePath -Path $logPath
                 $writer = Open-LogFile -Path $logPath
                 # INITIAL LOG MESSAGES
-                $mode = if ($move) {
+                $mode = if ($restore) {
+                    'Restore'
+                }
+                elseif ($move) {
                     'Run'
                 }
                 else {
@@ -441,6 +508,353 @@ function Main {
                         -TimestampFormat $ctx.LogSettings.TimestampFormat
                     Write-LogMessage -Writer $writer -Message $line
                     $controls.Log.AppendText("$line`r`n")
+                }
+                # RESTORE BACKUP SELECTION AND PREVIEW
+                if ($restore) {
+                    Assert-RestorePath -Path $paths.Source
+                    Assert-RestorePath -Path $paths.Destination
+                    if (-not [IO.Directory]::Exists($paths.Destination)) {
+                        throw 'Backup directory does not exist.'
+                    }
+                    $controls.Status.Text = $ctx.Messages.RestorePreparing
+                    $controls.Status.Refresh()
+                    $choice = [Windows.Forms.MessageBox]::Show(
+                        $ctx.Form,
+                        $ctx.Messages.RestoreChoice,
+                        'Restore',
+                        [Windows.Forms.MessageBoxButtons]::YesNoCancel,
+                        [Windows.Forms.MessageBoxIcon]::Question
+                    )
+                    $backup = $null
+                    if ($choice -eq 'Yes') {
+                        $dialog = New-Object Windows.Forms.OpenFileDialog
+                        try {
+                            $dialog.Title = 'Select restore manifest or ZIP archive'
+                            $dialog.InitialDirectory = $paths.Destination
+                            $dialog.Filter = $ctx.Messages.RestoreFilter
+                            $dialog.CheckFileExists = $true
+                            $dialog.Multiselect = $false
+                            if ($dialog.ShowDialog($ctx.Form) -eq 'OK') {
+                                $backup = $dialog.FileName
+                            }
+                        }
+                        finally {
+                            $dialog.Dispose()
+                        }
+                    }
+                    elseif ($choice -eq 'No') {
+                        $backup = Select-Directory `
+                            -Owner $ctx.Form `
+                            -Initial $paths.Destination
+                    }
+                    if (-not $backup) {
+                        $controls.Status.Text = $ctx.Messages.RestoreCancelled
+                        return
+                    }
+                    $backup = [IO.Path]::GetFullPath($backup).TrimEnd('\','/')
+                    if ($backup -ne $paths.Destination -and
+                        -not $backup.StartsWith(
+                            $paths.Destination + '\',
+                            [StringComparison]::OrdinalIgnoreCase
+                        )) {
+                        throw 'Select a backup within the removed files directory.'
+                    }
+                    Assert-RestorePath -Path $backup
+                    $manifestFiles = @(Get-RestoreManifests `
+                        -Directory $paths.Destination)
+                    $restoreEntries = @()
+                    $legacy = $false
+                    # RESTORE FROM MANIFEST
+                    if ([IO.File]::Exists($backup) -and
+                        [IO.Path]::GetExtension($backup) -eq '.json') {
+                        $manifest = Read-RestoreManifest -Path $backup
+                        [void](Test-RestoreManifest `
+                            -Manifest $manifest `
+                            -Source $paths.Source `
+                            -Destination $paths.Destination)
+                        $restoreEntries = @($manifest.Entries)
+                    }
+                    # RESTORE FROM ZIP
+                    elseif ([IO.File]::Exists($backup) -and
+                        [IO.Path]::GetExtension($backup) -eq '.zip') {
+                        $matchingManifests = @(
+                            foreach ($manifestFile in $manifestFiles) {
+                                Assert-RestorePath -Path $manifestFile.FullName
+                                $candidateManifest = Read-RestoreManifest `
+                                    -Path $manifestFile.FullName
+                                if (@($candidateManifest.Entries |
+                                    Where-Object {
+                                        $_.StorageType -eq 'Archive' -and
+                                        $_.StoredPath -eq $backup
+                                    }).Count -gt 0) {
+                                    $candidateManifest
+                                }
+                            }
+                        )
+                        if ($matchingManifests.Count -gt 1) {
+                            throw 'Multiple manifests reference this archive. Select the required manifest directly.'
+                        }
+                        if ($matchingManifests.Count -eq 1) {
+                            $manifest = $matchingManifests[0]
+                            [void](Test-RestoreManifest `
+                                -Manifest $manifest `
+                                -Source $paths.Source `
+                                -Destination $paths.Destination)
+                            $restoreEntries = @(
+                                $manifest.Entries |
+                                    Where-Object {
+                                        $_.StorageType -eq 'Archive' -and
+                                        $_.StoredPath -eq $backup
+                                    }
+                            )
+                        }
+                        else {
+                            $legacy = $true
+                            $restoreEntries = @(
+                                foreach ($entry in (Get-ArchiveFileEntries -Path $backup)) {
+                                    $target = Get-RestoreTargetPath `
+                                        -Root $paths.Source `
+                                        -RelativePath $entry.RelativePath
+                                    New-RestoreManifestEntry `
+                                        -OriginalPath $target `
+                                        -StoredPath $backup `
+                                        -Hash $entry.Hash `
+                                        -Size $entry.Size `
+                                        -StorageType Archive `
+                                        -ArchiveEntry $entry.EntryName
+                                }
+                            )
+                        }
+                    }
+                    # RESTORE FROM UNCOMPRESSED DIRECTORY
+                    elseif ([IO.Directory]::Exists($backup)) {
+                        if ($manifestFiles.Count -gt 0) {
+                            throw 'Restore manifests exist. Select the required manifest instead of restoring an entire backup folder.'
+                        }
+                        $legacy = $true
+                        $discovery = Get-Files -Directory $backup
+                        $restoreEntries = @(
+                            foreach ($file in $discovery.Files) {
+                                if ($file.DirectoryName -eq $paths.Destination -and
+                                    $file.Extension -eq '.zip') {
+                                    $controls.Log.AppendText(
+                                        "[SKIP] Root ZIP; restore separately: $($file.FullName)`r`n"
+                                    )
+                                    continue
+                                }
+                                if ($file.Name -like 'RestoreManifest_*.json') {
+                                    throw 'Manifest found in the backup folder. Select it directly.'
+                                }
+                                Assert-RestorePath -Path $file.FullName
+                                $relative = Get-RestoreRelativePath `
+                                    -Root $paths.Destination `
+                                    -Path $file.FullName
+                                $target = Get-RestoreTargetPath `
+                                    -Root $paths.Source `
+                                    -RelativePath $relative
+                                $hash = Get-FileSHA256 -Path $file.FullName
+                                New-RestoreManifestEntry `
+                                    -OriginalPath $target `
+                                    -StoredPath $file.FullName `
+                                    -Hash $hash `
+                                    -Size $file.Length `
+                                    -StorageType File
+                            }
+                        )
+                    }
+                    else {
+                        throw 'Select a valid restore manifest, ZIP archive or backup folder.'
+                    }
+                    # CONFIRM LEGACY RESTORE
+                    if ($legacy) {
+                        $confirmed = Show-Confirmation `
+                            -Owner $ctx.Form `
+                            -Message $ctx.Messages.RestoreLegacy `
+                            -Title 'Legacy restore'
+                        if (-not $confirmed) {
+                            $controls.Status.Text = $ctx.Messages.RestoreCancelled
+                            return
+                        }
+                    }
+                    # VALIDATE RESTORE PLAN AND BACKUP CONTENTS
+                    $restorePlan = New-Object 'System.Collections.Generic.List[object]'
+                    $archiveCache = @{}
+                    $restoreTargets = @{}
+                    foreach ($entry in $restoreEntries) {
+                        $relative = Get-RestoreRelativePath `
+                            -Root $paths.Source `
+                            -Path $entry.OriginalPath
+                        $target = Get-RestoreTargetPath `
+                            -Root $paths.Source `
+                            -RelativePath $relative
+                        $storedRelative = Get-RestoreRelativePath `
+                            -Root $paths.Destination `
+                            -Path $entry.StoredPath
+                        $stored = Get-RestoreTargetPath `
+                            -Root $paths.Destination `
+                            -RelativePath $storedRelative
+                        if ($restoreTargets.ContainsKey($target)) {
+                            throw "Repeated restore target: $target"
+                        }
+                        $restoreTargets[$target] = $true
+                        Assert-RestorePath -Path $target
+                        Assert-RestorePath -Path $stored
+                        $status = Get-RestoreFileStatus `
+                            -Path $target `
+                            -Hash $entry.Hash
+                        if ($status -eq 'Ready') {
+                            if (-not [IO.File]::Exists($stored)) {
+                                $status = 'Missing'
+                            }
+                            elseif ($entry.StorageType -eq 'Archive') {
+                                if (-not $archiveCache.ContainsKey($stored)) {
+                                    $archiveCache[$stored] = @(
+                                        Get-ArchiveFileEntries -Path $stored
+                                    )
+                                }
+                                $matches = @(
+                                    $archiveCache[$stored] |
+                                        Where-Object {
+                                            $_.EntryName -ceq $entry.ArchiveEntry
+                                        }
+                                )
+                                if ($matches.Count -ne 1) {
+                                    $status = 'Missing'
+                                }
+                                elseif ($matches[0].Hash -ne $entry.Hash -or
+                                    $matches[0].Size -ne $entry.Size) {
+                                    throw "Backup archive contents changed: $($entry.ArchiveEntry)"
+                                }
+                            }
+                            else {
+                                $hash = Get-FileSHA256 -Path $stored
+                                if ($hash -ne $entry.Hash) {
+                                    throw "Backup file contents changed: $stored"
+                                }
+                            }
+                        }
+                        $restorePlan.Add([PSCustomObject]@{
+                            OriginalPath = $target
+                            StoredPath = $stored
+                            StorageType = $entry.StorageType
+                            ArchiveEntry = $entry.ArchiveEntry
+                            Hash = $entry.Hash
+                            Size = $entry.Size
+                            Status = $status
+                        })
+                        $line = Format-LogMessage `
+                            -Message "[PREVIEW $status] $target" `
+                            -TimestampFormat $ctx.LogSettings.TimestampFormat
+                        Write-LogMessage -Writer $writer -Message $line
+                        $controls.Log.AppendText("$line`r`n")
+                    }
+                    # RESTORE SUMMARY
+                    $statistics = Get-RestoreStatistics `
+                        -Entries $restorePlan.ToArray()
+                    if ($statistics.ReadyCount -eq 0) {
+                        $controls.Status.Text = 'No files ready to restore.'
+                        return
+                    }
+                    $confirmation = $ctx.Messages.RestoreConfirmation -f `
+                        $statistics.ReadyCount,
+                        $paths.Source,
+                        $statistics.IdenticalCount,
+                        $statistics.ConflictCount,
+                        $statistics.MissingCount
+                    $confirmed = Show-Confirmation `
+                        -Owner $ctx.Form `
+                        -Message $confirmation `
+                        -Title 'Confirm restore'
+                    if (-not $confirmed) {
+                        $controls.Status.Text = $ctx.Messages.RestoreCancelled
+                        return
+                    }
+                    # RESTORE VERIFIED FILES WITHOUT OVERWRITING
+                    $controls.Status.Text = $ctx.Messages.Restoring
+                    $controls.Status.Refresh()
+                    $restoredCount = 0
+                    $identicalCount = $statistics.IdenticalCount
+                    $conflictCount = $statistics.ConflictCount
+                    $missingCount = $statistics.MissingCount
+                    $errorCount = 0
+                    $done = 0
+                    foreach ($entry in $restorePlan) {
+                        if ($entry.Status -ne 'Ready') {
+                            continue
+                        }
+                        try {
+                            Assert-RestorePath -Path $entry.OriginalPath
+                            Assert-RestorePath -Path $entry.StoredPath
+                            $status = Get-RestoreFileStatus `
+                                -Path $entry.OriginalPath `
+                                -Hash $entry.Hash
+                            if ($status -eq 'Identical') {
+                                $identicalCount++
+                            }
+                            elseif ($status -eq 'Conflict') {
+                                $conflictCount++
+                            }
+                            elseif (-not [IO.File]::Exists($entry.StoredPath)) {
+                                $status = 'Missing'
+                                $missingCount++
+                            }
+                            else {
+                                $parent = [IO.Path]::GetDirectoryName(
+                                    $entry.OriginalPath
+                                )
+                                [void](Initialize-RestoreDirectory `
+                                    -Path $parent)
+                                Assert-RestorePath -Path $entry.OriginalPath
+                                if ($entry.StorageType -eq 'Archive') {
+                                    [void](Export-ArchiveFile `
+                                        -ArchivePath $entry.StoredPath `
+                                        -EntryName $entry.ArchiveEntry `
+                                        -Destination $entry.OriginalPath `
+                                        -Hash $entry.Hash)
+                                }
+                                else {
+                                    [void](Copy-RestoreFile `
+                                        -Source $entry.StoredPath `
+                                        -Destination $entry.OriginalPath `
+                                        -Hash $entry.Hash)
+                                }
+                                $status = 'Restored'
+                                $restoredCount++
+                            }
+                            $message = "[$status] $($entry.OriginalPath)"
+                        }
+                        catch {
+                            $errorCount++
+                            $message = "[ERROR] $($entry.OriginalPath): $($_.Exception.Message)"
+                        }
+                        $line = Format-LogMessage `
+                            -Message $message `
+                            -TimestampFormat $ctx.LogSettings.TimestampFormat
+                        Write-LogMessage -Writer $writer -Message $line
+                        $controls.Log.AppendText("$line`r`n")
+                        $done++
+                        $value = Get-ProgressValue `
+                            -Done $done `
+                            -Total $statistics.ReadyCount `
+                            -Maximum $controls.Progress.Maximum
+                        Set-ProgressDisplay `
+                            -ProgressBar $controls.Progress `
+                            -Value $value
+                    }
+                    # RESTORE COMPLETION
+                    $message = $ctx.Messages.RestoreDone -f `
+                        $restoredCount,
+                        $identicalCount,
+                        $conflictCount,
+                        $missingCount,
+                        $errorCount
+                    $controls.Status.Text = $message
+                    $line = Format-LogMessage `
+                        -Message $message `
+                        -TimestampFormat $ctx.LogSettings.TimestampFormat
+                    Write-LogMessage -Writer $writer -Message $line
+                    $controls.Log.AppendText("$line`r`n")
+                    return
                 }
                 # VALIDATE ARCHIVE NAME
                 if ($move -and $settings.compress_removed_files) {
@@ -471,7 +885,7 @@ function Main {
                 $controls.Log.AppendText("$line`r`n")
                 # GROUP FILES BY SIZE
                 $sizeGroups = @(Get-DuplicateSizeGroups -Files $files)
-                $duplicates = New-Object 'System.Collections.Generic.List[object]'
+                $duplicateCandidates = New-Object 'System.Collections.Generic.List[object]'
                 $pendingCount = [long]($sizeGroups | Measure-Object -Property Count -Sum).Sum
                 $done = $files.Count - $pendingCount
                 # HASH MATCHING
@@ -502,12 +916,12 @@ function Main {
                         foreach ($record in $hashGroup.Group) {
                             $file = $record.File
                             $matched = $null
-                            foreach ($verified in $verifiedGroups) {
+                            foreach ($verifiedGroup in $verifiedGroups) {
                                 $identical = Test-FileContents `
-                                    -First $verified[0].FullName `
+                                    -First $verifiedGroup[0].FullName `
                                     -Second $file.FullName
                                 if ($identical) {
-                                    $matched = $verified
+                                    $matched = $verifiedGroup
                                     break
                                 }
                             }
@@ -518,23 +932,23 @@ function Main {
                             $matched.Add($file)
                         }
                         # CLASSIFY VERIFIED DUPLICATES
-                        foreach ($verified in $verifiedGroups) {
-                            if ($verified.Count -lt 2) {
+                        foreach ($verifiedGroup in $verifiedGroups) {
+                            if ($verifiedGroup.Count -lt 2) {
                                 continue
                             }
                             $originalNames = @{}
-                            foreach ($file in $verified) {
+                            foreach ($file in $verifiedGroup) {
                                 $originalName = Get-CopyOriginalName `
                                     -Name $file.Name
                                 $originalNames[$file.FullName] = $originalName
                             }
                             $candidates = @(New-DuplicateCandidates `
-                                -Files $verified.ToArray() `
+                                -Files $verifiedGroup.ToArray() `
                                 -Hash $hashGroup.Name `
                                 -KeepOldest $settings.remove_latest_creation_date `
                                 -OriginalNames $originalNames)
                             foreach ($duplicate in $candidates) {
-                                $duplicates.Add($duplicate)
+                                $duplicateCandidates.Add($duplicate)
                                 $messages = @(
                                     "Duplicate [$($duplicate.Category)]: $($duplicate.Path)"
                                     "  Retain: $($duplicate.Retained)"
@@ -552,13 +966,46 @@ function Main {
                         }
                     }
                 }
-                $duplicates = @($duplicates.ToArray())
+                $duplicates = @($duplicateCandidates.ToArray())
                 $line = Format-LogMessage `
                     -Message "[OK] Total duplicate files found: $($duplicates.Count)" `
                     -TimestampFormat $ctx.LogSettings.TimestampFormat
                 Write-LogMessage -Writer $writer -Message $line
                 $controls.Log.AppendText("$line`r`n")
                 $controls.Progress.Value = $controls.Progress.Maximum
+                # VALIDATE DUPLICATE RECORDS
+                $duplicatesByPath = @{}
+                foreach ($duplicate in $duplicates) {
+                    if ($null -eq $duplicate) {
+                        throw 'Duplicate scan returned a null record.'
+                    }
+                    if ([string]::IsNullOrWhiteSpace([string]$duplicate.Path)) {
+                        throw 'Duplicate record contains an invalid file path.'
+                    }
+                    if ([string]::IsNullOrWhiteSpace([string]$duplicate.Retained)) {
+                        throw "Missing retained file: $($duplicate.Path)"
+                    }
+                    if ([string]::IsNullOrWhiteSpace([string]$duplicate.Category)) {
+                        throw "Missing duplicate category: $($duplicate.Path)"
+                    }
+                    if ($duplicate.Category -notin $ctx.Categories) {
+                        throw "Unknown duplicate category: $($duplicate.Category)"
+                    }
+                    if ($duplicate.Hash -notmatch '^[A-Fa-f0-9]{64}$') {
+                        throw "Invalid duplicate hash: $($duplicate.Path)"
+                    }
+                    if ($null -eq $duplicate.Size -or
+                        $duplicate.Size -lt 0) {
+                        throw "Invalid duplicate size: $($duplicate.Path)"
+                    }
+                    if ($duplicate.Path -eq $duplicate.Retained) {
+                        throw "Duplicate points to itself: $($duplicate.Path)"
+                    }
+                    if ($duplicatesByPath.ContainsKey($duplicate.Path)) {
+                        throw "Repeated duplicate record: $($duplicate.Path)"
+                    }
+                    $duplicatesByPath[$duplicate.Path] = $duplicate
+                }
                 # DUPLICATE REVIEW
                 $selected = @()
                 if ($duplicates.Count -gt 0) {
@@ -567,6 +1014,7 @@ function Main {
                     $layout = $ctx.ReviewLayout
                     $reviewForm = New-ApplicationForm `
                         -Settings $layout.form
+                    $reviewForm.SuspendLayout()
                     Set-ControlProperties `
                         -Control $reviewForm `
                         -Properties $layout.form.properties
@@ -593,11 +1041,21 @@ function Main {
                     $selection = @(Get-ReviewSelection `
                         -Duplicates $duplicates `
                         -Categories $ctx.DefaultSelection)
+                    foreach ($path in $selection) {
+                        if ([string]::IsNullOrWhiteSpace($path)) {
+                            throw 'Default review selection contains an invalid file path.'
+                        }
+                        if (-not $duplicatesByPath.ContainsKey($path)) {
+                            throw "Unknown default selection: $path"
+                        }
+                    }
                     $review = @{
                         Form = $reviewForm
                         Controls = $reviewControls
                         Layout = $layout
+                        Messages = $ctx.Messages
                         Duplicates = $duplicates
+                        ByPath = $duplicatesByPath
                         Categories = $ctx.Categories
                         DefaultSelection = $ctx.DefaultSelection
                         SameDirectorySelection = $ctx.SameDirectorySelection
@@ -605,8 +1063,13 @@ function Main {
                         Selection = $selection
                         AllowMove = $move
                         Updating = $true
+                        Initialised = $false
+                        Failed = $false
+                        SelectionEvent = $ctx.ReviewSelectionEvent
+                        ResizeEvent = $ctx.ResizeEvent
                     }
                     $reviewForm.Tag = $review
+                    $reviewControls.Proceed.Enabled = $false
                     # REVIEW COLUMN CREATION
                     $availableWidth = [Math]::Max(
                         0,
@@ -619,6 +1082,7 @@ function Main {
                             $layout.columns |
                                 ForEach-Object { $_.width_percent }
                         ))
+                    $reviewControls.Details.Columns.Clear()
                     for ($index = 0; $index -lt $layout.columns.Count; $index++) {
                         [void]$reviewControls.Details.Columns.Add(
                             $layout.columns[$index].text,
@@ -635,6 +1099,13 @@ function Main {
                             -CategoryName $reviewControls[$duplicate.Category].Text `
                             -FormattedSize $formattedSize `
                             -Checked ($selection -contains $duplicate.Path)
+                        if ($null -eq $item) {
+                            throw "Unable to create review item: $($duplicate.Path)"
+                        }
+                        if ($item -isnot [Windows.Forms.ListViewItem]) {
+                            throw "Invalid review item: $($duplicate.Path)"
+                        }
+                        $item.Tag = $duplicate
                         $items.Add($item)
                     }
                     Set-ReviewDetails `
@@ -653,13 +1124,11 @@ function Main {
                     $reviewControls.Selected.Text = 'Selected: {0:N0}' -f $statistics.SelectedCount
                     $reviewControls.Data.Text = "Selected data: $formattedSize"
                     $reviewControls.Summary.Text = 'Move {0:N0} files and leave the remaining {1:N0} candidates untouched.' -f $statistics.SelectedCount, $statistics.RemainingCount
-                    $reviewControls.Proceed.Enabled = (
-                        $move -and $statistics.SelectedCount -gt 0
-                    )
                     # CATEGORY STATISTICS
                     foreach ($category in $ctx.Categories) {
+                        $members = @($groups[$category])
                         $statistics = Get-CategoryStatistics `
-                            -Members $groups[$category] `
+                            -Members $members `
                             -SelectedPaths $selection
                         $formattedSize = Format-ReviewSize `
                             -Bytes $statistics.TotalBytes
@@ -677,24 +1146,8 @@ function Main {
                         else {
                             "Move $($statistics.SelectedCount)"
                         }
-                        $reviewControls[$category].Add_Click(
-                            $ctx.ReviewSelectionEvent
-                        )
                     }
-                    # REVIEW EVENTS
-                    $reviewControls.Details.Add_ItemChecked(
-                        $ctx.ReviewSelectionEvent
-                    )
-                    $reviewControls.Obvious.Add_Click(
-                        $ctx.ReviewSelectionEvent
-                    )
-                    $reviewControls.SameDirectory.Add_Click(
-                        $ctx.ReviewSelectionEvent
-                    )
-                    $reviewControls.Clear.Add_Click(
-                        $ctx.ReviewSelectionEvent
-                    )
-                    $reviewForm.Add_Resize($ctx.ResizeEvent)
+                    # REVIEW DIALOG SETTINGS
                     $reviewControls.Proceed.DialogResult = 'OK'
                     $reviewControls.Cancel.DialogResult = 'Cancel'
                     $reviewForm.CancelButton = $reviewControls.Cancel
@@ -702,13 +1155,106 @@ function Main {
                         $reviewControls.Proceed.Visible = $false
                         $reviewControls.Cancel.Text = 'Close'
                     }
-                    $review.Updating = $false
+                    # REVIEW INITIALISATION EVENT
+                    $reviewForm.Add_Shown({
+                        param($sender, $eventArgs)
+                        $ErrorActionPreference = 'Stop'
+                        $review = $sender.Tag
+                        if ($null -eq $review -or $review.Initialised) {
+                            return
+                        }
+                        $review.Updating = $true
+                        try {
+                            # VALIDATE NATIVE LIST ITEMS
+                            foreach ($item in $review.Controls.Details.Items) {
+                                if ($null -eq $item.Tag) {
+                                    throw 'Review list item is missing its duplicate record.'
+                                }
+                                $path = [string]$item.Tag.Path
+                                if ([string]::IsNullOrWhiteSpace($path)) {
+                                    throw 'Review list item is missing its file path.'
+                                }
+                                if (-not $review.ByPath.ContainsKey($path)) {
+                                    throw "Unknown review list item: $path"
+                                }
+                            }
+                            # SYNCHRONISE INITIAL CHECKBOX STATES
+                            Set-ReviewItemSelection `
+                                -List $review.Controls.Details `
+                                -SelectedPaths $review.Selection
+                            # REGISTER REVIEW EVENTS
+                            foreach ($category in $review.Categories) {
+                                $review.Controls[$category].Add_Click(
+                                    $review.SelectionEvent
+                                )
+                            }
+                            $review.Controls.Details.Add_ItemChecked(
+                                $review.SelectionEvent
+                            )
+                            $review.Controls.Obvious.Add_Click(
+                                $review.SelectionEvent
+                            )
+                            $review.Controls.SameDirectory.Add_Click(
+                                $review.SelectionEvent
+                            )
+                            $review.Controls.Clear.Add_Click(
+                                $review.SelectionEvent
+                            )
+                            $sender.Add_Resize($review.ResizeEvent)
+                            $review.Initialised = $true
+                            $review.Controls.Proceed.Enabled = (
+                                $review.AllowMove -and
+                                $review.Selection.Count -gt 0
+                            )
+                        }
+                        catch {
+                            $review.Failed = $true
+                            $review.Controls.Proceed.Enabled = $false
+                            $errorMessage = @(
+                                $_.Exception.Message
+                                $_.InvocationInfo.PositionMessage
+                                $_.ScriptStackTrace
+                            ) -join "`r`n"
+                            Show-Error `
+                                -Owner $sender `
+                                -Message $errorMessage `
+                                -Title $review.Messages.ReviewErrorTitle
+                        }
+                        finally {
+                            $review.Updating = $false
+                        }
+                    })
+                    # REVIEW CLOSING EVENT
+                    $reviewForm.Add_FormClosing({
+                        param($sender, $eventArgs)
+                        $review = $sender.Tag
+                        if ($sender.DialogResult -eq 'OK') {
+                            if ($null -eq $review -or
+                                -not $review.Initialised -or
+                                $review.Updating -or
+                                $review.Failed -or
+                                -not $review.AllowMove -or
+                                $review.Selection.Count -eq 0) {
+                                $eventArgs.Cancel = $true
+                            }
+                        }
+                    })
                     # DISPLAY REVIEW
+                    $reviewForm.ResumeLayout($true)
                     $result = $reviewForm.ShowDialog($ctx.Form)
-                    if ($result -eq 'OK' -and $move) {
+                    if ($review.Failed) {
+                        throw 'Duplicate review failed. No files have been moved.'
+                    }
+                    if ($result -eq 'OK' -and
+                        $move -and
+                        $review.Initialised -and
+                        -not $review.Failed) {
                         $selected = @(Get-SelectedDuplicates `
                             -Duplicates $duplicates `
                             -SelectedPaths $review.Selection)
+                        if ($selected.Count -ne $review.Selection.Count) {
+                            throw 'Review selection does not match duplicate records.'
+                        }
                     }
                     $reviewForm.Tag = $null
                     $reviewForm.Dispose()
@@ -748,6 +1294,14 @@ function Main {
                     $controls.Status.Refresh()
                     $controls.Progress.Value = $controls.Progress.Minimum
                     $moved = New-Object 'System.Collections.Generic.List[object]'
+                    $movedSourcePaths = New-Object 'System.Collections.Generic.List[string]'
+                    $archivedFilePaths = New-Object 'System.Collections.Generic.List[string]'
+                    $createdDestinationDirectories = @{}
+                    $manifestEntries = New-Object 'System.Collections.Generic.List[object]'
+                    Assert-RestorePath -Path $paths.Destination
+                    [void][IO.Directory]::CreateDirectory($paths.Destination)
+                    $manifestPath = New-RestoreManifestPath `
+                        -Directory $paths.Destination
                     $done = 0
                     foreach ($duplicate in $plan) {
                         # VERIFY SOURCE AND RETAINED PATHS
@@ -775,16 +1329,60 @@ function Main {
                             -Destination $paths.Destination
                         $parent = Split-Path -Parent $target
                         Assert-SafePath -Path $parent
+                        # IDENTIFY NEW DESTINATION DIRECTORIES
+                        $affectedDirectories = @(Get-AffectedDirectories `
+                            -Root $paths.Destination `
+                            -FilePaths @($target))
+                        $newDirectories = @(
+                            foreach ($directory in $affectedDirectories) {
+                                if (-not (Test-Path `
+                                    -LiteralPath $directory `
+                                    -ErrorAction Stop)) {
+                                    $directory
+                                }
+                            }
+                        )
+                        # CREATE DESTINATION DIRECTORY
                         [void][IO.Directory]::CreateDirectory($parent)
+                        foreach ($directory in $newDirectories) {
+                            if (Test-Path `
+                                -LiteralPath $directory `
+                                -PathType Container `
+                                -ErrorAction Stop) {
+                                $createdDestinationDirectories[$directory] = $true
+                            }
+                        }
                         $target = Get-AvailableDestinationPath `
                             -Path $target
                         Assert-SafePath -Path $target
+                        # RECORD RECOVERY MAPPING BEFORE MOVEMENT
+                        Assert-RestorePath -Path $target
+                        $fileInfo = Get-Item `
+                            -LiteralPath $duplicate.Path `
+                            -Force `
+                            -ErrorAction Stop
+                        $manifestEntry = New-RestoreManifestEntry `
+                            -OriginalPath $duplicate.Path `
+                            -StoredPath $target `
+                            -Hash $duplicate.Hash `
+                            -Size $fileInfo.Length `
+                            -StorageType File
+                        $manifestEntries.Add($manifestEntry)
+                        $manifest = New-RestoreManifest `
+                            -Source $paths.Source `
+                            -Destination $paths.Destination `
+                            -Entries $manifestEntries.ToArray()
+                        Assert-RestorePath -Path $manifestPath
+                        [void](Save-RestoreManifest `
+                            -Path $manifestPath `
+                            -Manifest $manifest)
                         # MOVE VERIFIED FILE
                         $result = Move-DuplicateFile `
                             -Path $duplicate.Path `
                             -Destination $target `
                             -Hash $duplicate.Hash
                         $moved.Add($result)
+                        $movedSourcePaths.Add($duplicate.Path)
                         $line = Format-LogMessage `
                             -Message "Moved: $($duplicate.Path) -> $target" `
                             -TimestampFormat $ctx.LogSettings.TimestampFormat
@@ -803,6 +1401,31 @@ function Main {
                     }
                     $line = Format-LogMessage `
                         -Message "[OK] Total duplicate files moved: $($moved.Count)" `
+                        -TimestampFormat $ctx.LogSettings.TimestampFormat
+                    Write-LogMessage -Writer $writer -Message $line
+                    $controls.Log.AppendText("$line`r`n")
+                    # CLEANUP AFFECTED SOURCE DIRECTORIES
+                    $controls.Status.Text = $ctx.Messages.Cleaning
+                    $controls.Status.Refresh()
+                    $sourceDirectories = @(Get-AffectedDirectories `
+                        -Root $paths.Source `
+                        -FilePaths $movedSourcePaths.ToArray())
+                    $removedSourceDirectories = 0
+                    foreach ($directory in $sourceDirectories) {
+                        $removed = Remove-EmptyDirectory `
+                            -Path $directory `
+                            -Root $paths.Source
+                        if ($removed) {
+                            $removedSourceDirectories++
+                            $line = Format-LogMessage `
+                                -Message "Removed empty source directory: $directory" `
+                                -TimestampFormat $ctx.LogSettings.TimestampFormat
+                            Write-LogMessage -Writer $writer -Message $line
+                            $controls.Log.AppendText("$line`r`n")
+                        }
+                    }
+                    $line = Format-LogMessage `
+                        -Message "[OK] Empty source directories removed: $removedSourceDirectories" `
                         -TimestampFormat $ctx.LogSettings.TimestampFormat
                     Write-LogMessage -Writer $writer -Message $line
                     $controls.Log.AppendText("$line`r`n")
@@ -851,6 +1474,36 @@ function Main {
                                 throw "Moved file changed: $($entry.Path)"
                             }
                         }
+                        # PERSIST VERIFIED ARCHIVE MAPPING
+                        $archiveEntriesByPath = @{}
+                        foreach ($entry in $entries) {
+                            $archiveEntriesByPath[$entry.Path] = $entry
+                        }
+                        $archiveManifestEntries = @(
+                            foreach ($record in $manifestEntries) {
+                                if (-not $archiveEntriesByPath.ContainsKey(
+                                    $record.StoredPath
+                                )) {
+                                    throw "Missing archive mapping: $($record.StoredPath)"
+                                }
+                                $archiveEntry = $archiveEntriesByPath[$record.StoredPath]
+                                New-RestoreManifestEntry `
+                                    -OriginalPath $record.OriginalPath `
+                                    -StoredPath $archive.FullName `
+                                    -Hash $record.Hash `
+                                    -Size $record.Size `
+                                    -StorageType Archive `
+                                    -ArchiveEntry $archiveEntry.EntryName
+                            }
+                        )
+                        $manifest = New-RestoreManifest `
+                            -Source $paths.Source `
+                            -Destination $paths.Destination `
+                            -Entries $archiveManifestEntries
+                        Assert-RestorePath -Path $manifestPath
+                        [void](Save-RestoreManifest `
+                            -Path $manifestPath `
+                            -Manifest $manifest)
                         # CLEANUP VERIFIED ARCHIVED FILES
                         foreach ($entry in $entries) {
                             Assert-SafePath -Path $entry.Path
@@ -862,14 +1515,41 @@ function Main {
                                 -LiteralPath $entry.Path `
                                 -Force `
                                 -ErrorAction Stop
+                            $archivedFilePaths.Add($entry.Path)
                             $line = Format-LogMessage `
                                 -Message "Cleaned up verified archived file: $($entry.Path)" `
                                 -TimestampFormat $ctx.LogSettings.TimestampFormat
-                            Write-LogMessage `
-                                -Writer $writer `
-                                -Message $line
+                            Write-LogMessage -Writer $writer -Message $line
                             $controls.Log.AppendText("$line`r`n")
                         }
+                        # CLEANUP AFFECTED DESTINATION DIRECTORIES
+                        $controls.Status.Text = $ctx.Messages.Cleaning
+                        $controls.Status.Refresh()
+                        $destinationDirectories = @(Get-AffectedDirectories `
+                            -Root $paths.Destination `
+                            -FilePaths $archivedFilePaths.ToArray())
+                        $removedDestinationDirectories = 0
+                        foreach ($directory in $destinationDirectories) {
+                            if (-not $createdDestinationDirectories.ContainsKey($directory)) {
+                                continue
+                            }
+                            $removed = Remove-EmptyDirectory `
+                                -Path $directory `
+                                -Root $paths.Destination
+                            if ($removed) {
+                                $removedDestinationDirectories++
+                                $line = Format-LogMessage `
+                                    -Message "Removed empty destination directory: $directory" `
+                                    -TimestampFormat $ctx.LogSettings.TimestampFormat
+                                Write-LogMessage -Writer $writer -Message $line
+                                $controls.Log.AppendText("$line`r`n")
+                            }
+                        }
+                        $line = Format-LogMessage `
+                            -Message "[OK] Empty destination directories removed: $removedDestinationDirectories" `
+                            -TimestampFormat $ctx.LogSettings.TimestampFormat
+                        Write-LogMessage -Writer $writer -Message $line
+                        $controls.Log.AppendText("$line`r`n")
                         $archiveLock.Dispose()
                         $archiveLock = $null
                         $line = Format-LogMessage `
@@ -889,7 +1569,11 @@ function Main {
                 $controls.Log.AppendText("$line`r`n")
             }
             catch {
-                $errorMessage = $_.Exception.Message
+                $errorMessage = @(
+                    $_.Exception.Message
+                    $_.InvocationInfo.PositionMessage
+                    $_.ScriptStackTrace
+                ) -join "`r`n"
                 try {
                     $line = Format-LogMessage `
                         -Message "[ERROR] $errorMessage" `
@@ -913,6 +1597,7 @@ function Main {
                     $archiveLock.Dispose()
                 }
                 if ($reviewForm) {
+                    $reviewForm.Tag = $null
                     $reviewForm.Dispose()
                 }
                 if ($writer) {
@@ -937,6 +1622,7 @@ function Main {
         # REGISTER JOB EVENTS
         $controls.Scan.Add_Click($jobEvent)
         $controls.Run.Add_Click($jobEvent)
+        $controls.Restore.Add_Click($jobEvent)
         # APPLICATION CLOSE EVENTS
         $controls.Close.Add_Click({
             param($sender, $eventArgs)
@@ -952,7 +1638,11 @@ function Main {
         [void]$form.ShowDialog()
     }
     catch {
-        $message = $_.Exception.Message
+        $message = @(
+            $_.Exception.Message
+            $_.InvocationInfo.PositionMessage
+            $_.ScriptStackTrace
+        ) -join "`r`n"
         if ('System.Windows.Forms.MessageBox' -as [type]) {
             [void][Windows.Forms.MessageBox]::Show(
                 $message,
