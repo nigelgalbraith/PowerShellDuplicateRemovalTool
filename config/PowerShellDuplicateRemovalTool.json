@@ -1,0 +1,10 @@
+{
+    "duplicate_keys":  {
+                           "archive_name":  "",
+                           "log_file":  "",
+                           "source_directory":  "",
+                           "compress_removed_files":  true,
+                           "removed_files_directory":  "",
+                           "remove_latest_creation_date":  true
+                       }
+}
