@@ -1,14 +1,42 @@
-function Import-JsonFile($Path) {
-    Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+#requires -Version 5.1
+
+# ==================================================
+# JSON READING
+# ==================================================
+
+function Import-JsonFile {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+    Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop |
+        ConvertFrom-Json -ErrorAction Stop
 }
 
-function Import-Configuration($Path) {
-    (Import-JsonFile $Path).duplicate_keys
+
+# ==================================================
+# JSON WRITING
+# ==================================================
+
+function Export-JsonFile {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+        [Parameter(Mandatory)]
+        [object]$Data,
+        [int]$Depth = 10
+    )
+    $json = $Data | ConvertTo-Json -Depth $Depth -ErrorAction Stop
+    $encoding = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($Path, $json, $encoding)
 }
 
-function Export-Configuration($Path, $Settings) {
-    $json = @{ duplicate_keys = $Settings } | ConvertTo-Json -Depth 5
-    [IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
-}
 
-Export-ModuleMember -Function Import-JsonFile, Import-Configuration, Export-Configuration
+# ==================================================
+# MODULE EXPORTS
+# ==================================================
+
+Export-ModuleMember -Function @(
+    'Import-JsonFile'
+    'Export-JsonFile'
+)

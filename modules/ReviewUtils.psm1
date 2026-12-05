@@ -1,109 +1,315 @@
-Import-Module (Join-Path $PSScriptRoot 'FormUtils.psm1')
-Import-Module (Join-Path $PSScriptRoot 'ConfigUtils.psm1')
+#requires -Version 5.1
 
-function Format-ReviewSize([long]$Bytes) {
-    if ($Bytes -ge 1GB) { return ('{0:N2} GB' -f ($Bytes / 1GB)) }
-    if ($Bytes -ge 1MB) { return ('{0:N2} MB' -f ($Bytes / 1MB)) }
-    if ($Bytes -ge 1KB) { return ('{0:N2} KB' -f ($Bytes / 1KB)) }
+# ==================================================
+# FILE SIZE FORMATTING
+# ==================================================
+
+function Format-ReviewSize {
+    param(
+        [Parameter(Mandatory)]
+        [long]$Bytes
+    )
+    if ($Bytes -ge 1GB) {
+        return ('{0:N2} GB' -f ($Bytes / 1GB))
+    }
+    if ($Bytes -ge 1MB) {
+        return ('{0:N2} MB' -f ($Bytes / 1MB))
+    }
+    if ($Bytes -ge 1KB) {
+        return ('{0:N2} KB' -f ($Bytes / 1KB))
+    }
     return "$Bytes bytes"
 }
 
-function Update-ReviewSummary($Context) {
-    $selected = @($Context.Duplicates | Where-Object { $Context.Selection.Contains($_.Path) })
-    $bytes = [long]($selected | Measure-Object -Property Size -Sum).Sum
-    $Context.Controls.Selected.Text = 'Selected: {0:N0}' -f $selected.Count
-    $Context.Controls.Data.Text = 'Selected data: ' + (Format-ReviewSize $bytes)
-    $Context.Controls.Summary.Text = 'Move {0:N0} files and leave the remaining {1:N0} candidates untouched.' -f $selected.Count, ($Context.Duplicates.Count - $selected.Count)
-    $Context.Controls.Proceed.Enabled = $Context.AllowMove -and $selected.Count -gt 0
-    $Context.Updating = $true
-    try {
-        foreach ($category in $Context.Categories) {
-            $members = $Context.Groups[$category]
-            $count = @($members | Where-Object { $Context.Selection.Contains($_.Path) }).Count
-            $check = $Context.Controls[$category]
-            $check.CheckState = if (!$count) { 'Unchecked' } elseif ($count -eq $members.Count) { 'Checked' } else { 'Indeterminate' }
-            $Context.Controls[($category + 'Action')].Text = if (!$count) { 'Keep' } elseif ($count -eq $members.Count) { 'Move' } else { "Move $count" }
-        }
-    } finally { $Context.Updating = $false }
+
+# ==================================================
+# REVIEW GROUPING
+# ==================================================
+
+function Get-ReviewGroups {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Duplicates,
+        [Parameter(Mandatory)]
+        [string[]]$Categories
+    )
+    $groups = @{}
+    foreach ($category in $Categories) {
+        $groups[$category] = @(
+            $Duplicates | Where-Object Category -eq $category
+        )
+    }
+    return $groups
 }
 
-function Set-ReviewSelection($Context, $Categories) {
-    $Context.Updating = $true
-    try {
-        $Context.Selection.Clear()
-        foreach ($duplicate in $Context.Duplicates) {
-            if ($Categories -contains $duplicate.Category) { [void]$Context.Selection.Add($duplicate.Path) }
+
+# ==================================================
+# REVIEW SELECTION
+# ==================================================
+
+function Get-ReviewSelection {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Duplicates,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]]$Categories
+    )
+    foreach ($duplicate in $Duplicates) {
+        if ($Categories -contains $duplicate.Category) {
+            $duplicate.Path
         }
-        foreach ($item in $Context.Controls.Details.Items) { $item.Checked = $Context.Selection.Contains($item.Tag.Path) }
-    } finally { $Context.Updating = $false }
-    Update-ReviewSummary $Context
+    }
 }
 
-function Show-DuplicateReview($Owner, $Duplicates, $LayoutPath, [bool]$AllowMove) {
-    $layout = Import-JsonFile $LayoutPath
-    $form = New-ApplicationForm $layout.form
-    try {
-        $controls = Initialize-Controls $form $layout.controls
-        $categories = @('SameDirectoryCopy','SameDirectoryOther','CrossDirectorySameName','CrossDirectoryOther')
-        $groups = @{}
-        $context = @{ Controls=$controls; Duplicates=@($Duplicates); Categories=$categories; Groups=$groups; AllowMove=$AllowMove; Updating=$false; Selection=(New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)) }
-        $form.Tag = $context
-        foreach ($control in $controls.Values) { $control.Tag = $context }
-        $controls.Total.Text = 'Duplicates: {0:N0}' -f $Duplicates.Count
-        foreach ($category in $categories) {
-            $groups[$category] = @($Duplicates | Where-Object Category -eq $category)
-            $check = $controls[$category]
-            $bytes = [long]($groups[$category] | Measure-Object -Property Size -Sum).Sum
-            $controls[($category + 'Count')].Text = '{0:N0} files | {1}' -f $groups[$category].Count, (Format-ReviewSize $bytes)
-            $check.Enabled = $groups[$category].Count -gt 0
-            $check.Add_Click({
-                param($sender,$e)
-                $ctx = $sender.Tag
-                if ($ctx.Updating) { return }
-                $members = $ctx.Groups[$sender.Name]
-                $all = @($members | Where-Object { $ctx.Selection.Contains($_.Path) }).Count -eq $members.Count
-                $ctx.Updating = $true
-                try {
-                    foreach ($d in $members) {
-                        if ($all) { [void]$ctx.Selection.Remove($d.Path) } else { [void]$ctx.Selection.Add($d.Path) }
-                    }
-                    foreach ($item in $ctx.Controls.Details.Items) { $item.Checked = $ctx.Selection.Contains($item.Tag.Path) }
-                } finally { $ctx.Updating = $false }
-                Update-ReviewSummary $ctx
-            })
+
+function Get-SelectedDuplicates {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Duplicates,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]]$SelectedPaths
+    )
+    $selection = @{}
+    foreach ($path in $SelectedPaths) {
+        $selection[$path] = $true
+    }
+    foreach ($duplicate in $Duplicates) {
+        if ($selection.ContainsKey($duplicate.Path)) {
+            $duplicate
         }
-        $details = $controls.Details
-        foreach ($column in $layout.columns) { [void]$details.Columns.Add($column.text, $column.width) }
-        $details.BeginUpdate()
-        try {
-            foreach ($d in $Duplicates) {
-                $item = New-Object Windows.Forms.ListViewItem($d.Path)
-                [void]$item.SubItems.Add($controls[$d.Category].Text)
-                [void]$item.SubItems.Add((Format-ReviewSize $d.Size))
-                [void]$item.SubItems.Add($d.Retained)
-                $item.Tag = $d
-                [void]$details.Items.Add($item)
-            }
-        } finally { $details.EndUpdate() }
-        $details.Add_ItemChecked({
-            param($sender,$e)
-            $ctx = $sender.Tag
-            if ($ctx.Updating -or !$e.Item.Tag) { return }
-            if ($e.Item.Checked) { [void]$ctx.Selection.Add($e.Item.Tag.Path) } else { [void]$ctx.Selection.Remove($e.Item.Tag.Path) }
-            Update-ReviewSummary $ctx
-        })
-        $controls.Obvious.Add_Click({ param($sender,$e) Set-ReviewSelection $sender.Tag @('SameDirectoryCopy') })
-        $controls.SameDirectory.Add_Click({ param($sender,$e) Set-ReviewSelection $sender.Tag @('SameDirectoryCopy','SameDirectoryOther') })
-        $controls.Clear.Add_Click({ param($sender,$e) Set-ReviewSelection $sender.Tag @() })
-        $controls.Proceed.DialogResult = 'OK'
-        $controls.Cancel.DialogResult = 'Cancel'
-        $form.CancelButton = $controls.Cancel
-        if (!$AllowMove) { $controls.Cancel.Text = 'Close'; $controls.Proceed.Visible = $false }
-        Set-ReviewSelection $context @('SameDirectoryCopy')
-        if ($form.ShowDialog($Owner) -eq 'OK' -and $AllowMove) {
-            $Duplicates | Where-Object { $context.Selection.Contains($_.Path) }
-        }
-    } finally { $form.Dispose() }
+    }
 }
 
-Export-ModuleMember -Function Show-DuplicateReview
+
+function Get-CategorySelection {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Members,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]]$SelectedPaths
+    )
+    $selection = @{}
+    foreach ($path in $SelectedPaths) {
+        $selection[$path] = $true
+    }
+    $selectedCount = 0
+    foreach ($member in $Members) {
+        if ($selection.ContainsKey($member.Path)) {
+            $selectedCount++
+        }
+    }
+    $allSelected = $Members.Count -gt 0 -and
+        $selectedCount -eq $Members.Count
+    foreach ($member in $Members) {
+        if ($allSelected) {
+            $selection.Remove($member.Path)
+        }
+        else {
+            $selection[$member.Path] = $true
+        }
+    }
+    $selection.Keys
+}
+
+
+# ==================================================
+# REVIEW STATISTICS
+# ==================================================
+
+function Get-ReviewStatistics {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Duplicates,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Selected
+    )
+    $bytes = [long]($Selected | Measure-Object -Property Size -Sum).Sum
+    return [PSCustomObject]@{
+        TotalCount = $Duplicates.Count
+        SelectedCount = $Selected.Count
+        RemainingCount = $Duplicates.Count - $Selected.Count
+        SelectedBytes = $bytes
+    }
+}
+
+
+function Get-CategoryStatistics {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Members,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]]$SelectedPaths
+    )
+    $selection = @{}
+    foreach ($path in $SelectedPaths) {
+        $selection[$path] = $true
+    }
+    $selectedCount = 0
+    foreach ($member in $Members) {
+        if ($selection.ContainsKey($member.Path)) {
+            $selectedCount++
+        }
+    }
+    $bytes = [long]($Members | Measure-Object -Property Size -Sum).Sum
+    $checkState = if ($selectedCount -eq 0) {
+        'Unchecked'
+    }
+    elseif ($selectedCount -eq $Members.Count) {
+        'Checked'
+    }
+    else {
+        'Indeterminate'
+    }
+    return [PSCustomObject]@{
+        TotalCount = $Members.Count
+        SelectedCount = $selectedCount
+        TotalBytes = $bytes
+        CheckState = $checkState
+    }
+}
+
+
+# ==================================================
+# REVIEW DETAILS CONSTRUCTION
+# ==================================================
+
+function New-ReviewItem {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Duplicate,
+        [Parameter(Mandatory)]
+        [string]$CategoryName,
+        [Parameter(Mandatory)]
+        [string]$FormattedSize,
+        [Parameter(Mandatory)]
+        [bool]$Checked
+    )
+    $item = New-Object Windows.Forms.ListViewItem(
+        [string]$Duplicate.Path
+    )
+    [void]$item.SubItems.Add($CategoryName)
+    [void]$item.SubItems.Add($FormattedSize)
+    [void]$item.SubItems.Add([string]$Duplicate.Retained)
+    $item.Tag = $Duplicate
+    $item.Checked = $Checked
+    return $item
+}
+
+
+# ==================================================
+# REVIEW DETAILS DISPLAY
+# ==================================================
+
+function Set-ReviewDetails {
+    param(
+        [Parameter(Mandatory)]
+        [System.Windows.Forms.ListView]$List,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [System.Windows.Forms.ListViewItem[]]$Items
+    )
+    $List.BeginUpdate()
+    try {
+        $List.Items.Clear()
+        if ($Items.Count -gt 0) {
+            $List.Items.AddRange($Items)
+        }
+    }
+    finally {
+        $List.EndUpdate()
+    }
+}
+
+
+function Set-ReviewItemSelection {
+    param(
+        [Parameter(Mandatory)]
+        [System.Windows.Forms.ListView]$List,
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]]$SelectedPaths
+    )
+    $selection = @{}
+    foreach ($path in $SelectedPaths) {
+        $selection[$path] = $true
+    }
+    $List.BeginUpdate()
+    try {
+        foreach ($item in $List.Items) {
+            $item.Checked = $selection.ContainsKey($item.Tag.Path)
+        }
+    }
+    finally {
+        $List.EndUpdate()
+    }
+}
+
+
+# ==================================================
+# REVIEW COLUMN SIZING
+# ==================================================
+
+function Get-ReviewColumnWidths {
+    param(
+        [Parameter(Mandatory)]
+        [int]$AvailableWidth,
+        [Parameter(Mandatory)]
+        [double[]]$Percentages
+    )
+    if ($AvailableWidth -lt 0) {
+        throw 'Invalid available column width.'
+    }
+    foreach ($percentage in $Percentages) {
+        if ($percentage -le 0 -or $percentage -gt 100) {
+            throw 'Invalid column percentage.'
+        }
+    }
+    $total = ($Percentages | Measure-Object -Sum).Sum
+    if ([Math]::Abs($total - 100) -gt 0.0001) {
+        throw 'Column percentages must total 100.'
+    }
+    $remaining = $AvailableWidth
+    for ($index = 0; $index -lt $Percentages.Count; $index++) {
+        if ($index -eq $Percentages.Count - 1) {
+            $width = $remaining
+        }
+        else {
+            $width = [int][Math]::Floor(
+                $AvailableWidth * $Percentages[$index] / 100
+            )
+            $width = [Math]::Min($width, $remaining)
+        }
+        $remaining -= $width
+        $width
+    }
+}
+
+
+# ==================================================
+# MODULE EXPORTS
+# ==================================================
+
+Export-ModuleMember -Function @(
+    'Format-ReviewSize'
+    'Get-ReviewGroups'
+    'Get-ReviewSelection'
+    'Get-SelectedDuplicates'
+    'Get-CategorySelection'
+    'Get-ReviewStatistics'
+    'Get-CategoryStatistics'
+    'New-ReviewItem'
+    'Set-ReviewDetails'
+    'Set-ReviewItemSelection'
+    'Get-ReviewColumnWidths'
+)

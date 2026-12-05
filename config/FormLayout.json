@@ -1,217 +1,240 @@
 {
-  "form": {
-    "title": "Remove Duplicates",
-    "width": 790,
-    "height": 664,
-    "font": "Segoe UI",
-    "font_size": 10,
-    "properties": {
-      "StartPosition": "CenterScreen",
-      "FormBorderStyle": "FixedDialog",
-      "MaximizeBox": false
-    }
-  },
-  "controls": [
-    {
-      "name": "SourceLabel",
-      "type": "Label",
-      "text": "Source directory",
-      "x": 16,
-      "y": 16,
-      "width": 740,
-      "height": 24
+    "form": {
+        "title": "Remove Duplicates",
+        "width": 790,
+        "height": 664,
+        "font": "Segoe UI",
+        "font_size": 10,
+        "properties": {
+            "StartPosition": "CenterScreen",
+            "FormBorderStyle": "Sizable",
+            "MaximizeBox": true,
+            "BackColor": "#F0F0F0",
+            "ForeColor": "#202020"
+        }
     },
-    {
-      "name": "SourceDirectory",
-      "type": "TextBox",
-      "text": "",
-      "x": 16,
-      "y": 42,
-      "width": 640,
-      "height": 28
-    },
-    {
-      "name": "BrowseSource",
-      "type": "Button",
-      "text": "Browse...",
-      "x": 665,
-      "y": 40,
-      "width": 108,
-      "height": 30
-    },
-    {
-      "name": "DestinationLabel",
-      "type": "Label",
-      "text": "Removed files directory (outside source)",
-      "x": 16,
-      "y": 80,
-      "width": 740,
-      "height": 24
-    },
-    {
-      "name": "DestinationDirectory",
-      "type": "TextBox",
-      "text": "",
-      "x": 16,
-      "y": 106,
-      "width": 640,
-      "height": 28
-    },
-    {
-      "name": "BrowseDestination",
-      "type": "Button",
-      "text": "Browse...",
-      "x": 665,
-      "y": 104,
-      "width": 108,
-      "height": 30
-    },
-    {
-      "name": "LogFileLabel",
-      "type": "Label",
-      "text": "Log file (outside source and destination)",
-      "x": 16,
-      "y": 144,
-      "width": 740,
-      "height": 24
-    },
-    {
-      "name": "LogFile",
-      "type": "TextBox",
-      "text": "",
-      "x": 16,
-      "y": 170,
-      "width": 640,
-      "height": 28
-    },
-    {
-      "name": "BrowseLog",
-      "type": "Button",
-      "text": "Browse...",
-      "x": 665,
-      "y": 168,
-      "width": 108,
-      "height": 30
-    },
-    {
-      "name": "KeepOldest",
-      "type": "RadioButton",
-      "text": "Keep oldest created file",
-      "x": 16,
-      "y": 212,
-      "width": 300,
-      "height": 27,
-      "properties": {
-        "Checked": true
-      }
-    },
-    {
-      "name": "KeepNewest",
-      "type": "RadioButton",
-      "text": "Keep newest created file",
-      "x": 335,
-      "y": 212,
-      "width": 330,
-      "height": 27
-    },
-    {
-      "name": "Compress",
-      "type": "CheckBox",
-      "text": "Compress moved duplicates and verify before cleanup",
-      "x": 16,
-      "y": 245,
-      "width": 750,
-      "height": 27
-    },
-    {
-      "name": "ArchiveLabel",
-      "type": "Label",
-      "text": "Archive name",
-      "x": 16,
-      "y": 281,
-      "width": 130,
-      "height": 28
-    },
-    {
-      "name": "ArchiveName",
-      "type": "TextBox",
-      "text": "",
-      "x": 150,
-      "y": 278,
-      "width": 623,
-      "height": 28,
-      "properties": {
-        "Enabled": false
-      }
-    },
-    {
-      "name": "Scan",
-      "type": "Button",
-      "text": "Find duplicates",
-      "x": 16,
-      "y": 320,
-      "width": 165,
-      "height": 36
-    },
-    {
-      "name": "Run",
-      "type": "Button",
-      "text": "Run",
-      "x": 192,
-      "y": 320,
-      "width": 165,
-      "height": 36
-    },
-    {
-      "name": "Save",
-      "type": "Button",
-      "text": "Save settings",
-      "x": 368,
-      "y": 320,
-      "width": 165,
-      "height": 36
-    },
-    {
-      "name": "Close",
-      "type": "Button",
-      "text": "Close",
-      "x": 608,
-      "y": 320,
-      "width": 165,
-      "height": 36
-    },
-    {
-      "name": "Log",
-      "type": "TextBox",
-      "text": "",
-      "x": 16,
-      "y": 369,
-      "width": 757,
-      "height": 235,
-      "properties": {
-        "Multiline": true,
-        "ReadOnly": true,
-        "ScrollBars": "Both",
-        "WordWrap": false
-      }
-    },
-    {
-      "name": "Progress",
-      "type": "ProgressBar",
-      "text": "",
-      "x": 16,
-      "y": 614,
-      "width": 757,
-      "height": 18
-    },
-    {
-      "name": "Status",
-      "type": "Label",
-      "text": "Ready",
-      "x": 16,
-      "y": 639,
-      "width": 757,
-      "height": 24
-    }
-  ]
+    "controls": [
+        {
+            "name": "SourceLabel",
+            "type": "Label",
+            "text": "Source directory",
+            "x_percent": 2,
+            "y_percent": 2.4,
+            "width_percent": 96,
+            "height_percent": 3.6
+        },
+        {
+            "name": "SourceDirectory",
+            "type": "TextBox",
+            "text": "",
+            "x_percent": 2,
+            "y_percent": 6.3,
+            "width_percent": 81,
+            "height_percent": 4.2,
+            "properties": {
+                "BackColor": "#FFFFFF",
+                "ForeColor": "#202020"
+            }
+        },
+        {
+            "name": "BrowseSource",
+            "type": "Button",
+            "text": "Browse...",
+            "x_percent": 84,
+            "y_percent": 6,
+            "width_percent": 14,
+            "height_percent": 4.5
+        },
+        {
+            "name": "DestinationLabel",
+            "type": "Label",
+            "text": "Removed files directory (outside source)",
+            "x_percent": 2,
+            "y_percent": 12,
+            "width_percent": 96,
+            "height_percent": 3.6
+        },
+        {
+            "name": "DestinationDirectory",
+            "type": "TextBox",
+            "text": "",
+            "x_percent": 2,
+            "y_percent": 16,
+            "width_percent": 81,
+            "height_percent": 4.2,
+            "properties": {
+                "BackColor": "#FFFFFF",
+                "ForeColor": "#202020"
+            }
+        },
+        {
+            "name": "BrowseDestination",
+            "type": "Button",
+            "text": "Browse...",
+            "x_percent": 84,
+            "y_percent": 15.7,
+            "width_percent": 14,
+            "height_percent": 4.5
+        },
+        {
+            "name": "LogFileLabel",
+            "type": "Label",
+            "text": "Log file (outside source and destination)",
+            "x_percent": 2,
+            "y_percent": 21.7,
+            "width_percent": 96,
+            "height_percent": 3.6
+        },
+        {
+            "name": "LogFile",
+            "type": "TextBox",
+            "text": "",
+            "x_percent": 2,
+            "y_percent": 25.6,
+            "width_percent": 81,
+            "height_percent": 4.2,
+            "properties": {
+                "BackColor": "#FFFFFF",
+                "ForeColor": "#202020"
+            }
+        },
+        {
+            "name": "BrowseLog",
+            "type": "Button",
+            "text": "Browse...",
+            "x_percent": 84,
+            "y_percent": 25.3,
+            "width_percent": 14,
+            "height_percent": 4.5
+        },
+        {
+            "name": "KeepOldest",
+            "type": "RadioButton",
+            "text": "Keep oldest created file",
+            "x_percent": 2,
+            "y_percent": 32,
+            "width_percent": 40,
+            "height_percent": 4,
+            "properties": {
+                "Checked": true
+            }
+        },
+        {
+            "name": "KeepNewest",
+            "type": "RadioButton",
+            "text": "Keep newest created file",
+            "x_percent": 43,
+            "y_percent": 32,
+            "width_percent": 55,
+            "height_percent": 4
+        },
+        {
+            "name": "Compress",
+            "type": "CheckBox",
+            "text": "Compress moved duplicates and verify before cleanup",
+            "x_percent": 2,
+            "y_percent": 37,
+            "width_percent": 96,
+            "height_percent": 4
+        },
+        {
+            "name": "ArchiveLabel",
+            "type": "Label",
+            "text": "Archive name",
+            "x_percent": 2,
+            "y_percent": 42.3,
+            "width_percent": 16,
+            "height_percent": 4.2
+        },
+        {
+            "name": "ArchiveName",
+            "type": "TextBox",
+            "text": "",
+            "x_percent": 19,
+            "y_percent": 42,
+            "width_percent": 79,
+            "height_percent": 4.2,
+            "properties": {
+                "Enabled": false,
+                "BackColor": "#FFFFFF",
+                "ForeColor": "#202020"
+            }
+        },
+        {
+            "name": "Scan",
+            "type": "Button",
+            "text": "Find duplicates",
+            "x_percent": 2,
+            "y_percent": 48.2,
+            "width_percent": 21,
+            "height_percent": 5.4
+        },
+        {
+            "name": "Run",
+            "type": "Button",
+            "text": "Run",
+            "x_percent": 24,
+            "y_percent": 48.2,
+            "width_percent": 21,
+            "height_percent": 5.4
+        },
+        {
+            "name": "Save",
+            "type": "Button",
+            "text": "Save settings",
+            "x_percent": 46,
+            "y_percent": 48.2,
+            "width_percent": 21,
+            "height_percent": 5.4
+        },
+        {
+            "name": "Close",
+            "type": "Button",
+            "text": "Close",
+            "x_percent": 77,
+            "y_percent": 48.2,
+            "width_percent": 21,
+            "height_percent": 5.4
+        },
+        {
+            "name": "Log",
+            "type": "TextBox",
+            "text": "",
+            "x_percent": 2,
+            "y_percent": 55.6,
+            "width_percent": 96,
+            "height_percent": 35.4,
+            "properties": {
+                "Multiline": true,
+                "ReadOnly": true,
+                "ScrollBars": "Both",
+                "WordWrap": false,
+                "BackColor": "#FFFFFF",
+                "ForeColor": "#202020"
+            }
+        },
+        {
+            "name": "Progress",
+            "type": "ProgressBar",
+            "text": "",
+            "x_percent": 2,
+            "y_percent": 92.5,
+            "width_percent": 96,
+            "height_percent": 2.7,
+            "properties": {
+                "Minimum": 0,
+                "Maximum": 100,
+                "Value": 0
+            }
+        },
+        {
+            "name": "Status",
+            "type": "Label",
+            "text": "Ready",
+            "x_percent": 2,
+            "y_percent": 96,
+            "width_percent": 96,
+            "height_percent": 3.6
+        }
+    ]
 }
